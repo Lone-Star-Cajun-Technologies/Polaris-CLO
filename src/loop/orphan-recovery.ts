@@ -20,6 +20,8 @@ import {
   type LoopState,
   type WorkerRuntimeState,
 } from "./checkpoint.js";
+import { detectNoProgress } from "./no-progress-detector.js";
+import { appendForemanSymptom } from "../run-health/foreman-symptoms.js";
 
 // ── Telemetry helpers ─────────────────────────────────────────────────────────
 
@@ -287,6 +289,86 @@ function resetForRedispatch(
   return newDispatchId;
 }
 
+
+// ── No-progress detection (heartbeat-delta) ──────────────────────────────────
+
+export interface NoProgressCheckOptions {
+  stateFile: string;
+  repoRoot: string;
+  /** Number of consecutive identical step_cursor heartbeats before flagging. */
+  stagnationThreshold?: number;
+}
+
+export interface NoProgressCheckResult {
+  detected: boolean;
+  childId: string | null;
+  stagnationStreak: number;
+  totalHeartbeats: number;
+  stagnantStepCursor: string | null;
+}
+
+/**
+ * Check the active child for no-progress via heartbeat-delta stagnation.
+ *
+ * Uses detectNoProgress() from the no-progress-detector module. When
+ * no-progress is detected, emits a "foreman-no-progress" symptom and
+ * a "child-no-progress" telemetry event.
+ *
+ * Deterministic — operates on telemetry JSONL. Zero new model calls.
+ */
+export function checkNoProgress(options: NoProgressCheckOptions): NoProgressCheckResult {
+  const stateFile = options.stateFile;
+  const repoRoot = options.repoRoot;
+  const threshold = options.stagnationThreshold ?? 3;
+
+  let state: LoopState;
+  try {
+    state = readState(stateFile);
+  } catch {
+    return { detected: false, childId: null, stagnationStreak: 0, totalHeartbeats: 0, stagnantStepCursor: null };
+  }
+
+  if (!state.active_child) {
+    return { detected: false, childId: null, stagnationStreak: 0, totalHeartbeats: 0, stagnantStepCursor: null };
+  }
+
+  const childId = state.active_child;
+  const telemetryFile = resolveTelemetryFile(state, repoRoot);
+
+  const result = detectNoProgress(telemetryFile, childId, { stagnationThreshold: threshold });
+
+  if (result.noProgress) {
+    // Emit telemetry event
+    appendTelemetry(telemetryFile, {
+      event: "child-no-progress",
+      event_id: randomUUID(),
+      child_id: childId,
+      run_id: state.run_id,
+      stagnation_streak: result.stagnationStreak,
+      stagnant_step_cursor: result.stagnantStepCursor,
+      detected_at: new Date().toISOString(),
+    });
+
+    // Emit foreman symptom
+    appendForemanSymptom({
+      runId: state.run_id,
+      clusterId: state.cluster_id,
+      code: "foreman-no-progress",
+      message: `Child ${childId} heartbeat stagnation: ${result.stagnationStreak} consecutive identical step_cursor="${result.stagnantStepCursor}"`,
+      evidenceRefs: [telemetryFile],
+      repoRoot,
+    });
+  }
+
+  return {
+    detected: result.noProgress,
+    childId,
+    stagnationStreak: result.stagnationStreak,
+    totalHeartbeats: result.totalHeartbeats,
+    stagnantStepCursor: result.stagnantStepCursor,
+  };
+}
+
 // ── Main detection and recovery workflow ──────────────────────────────────────
 
 export interface OrphanCheckOptions {
@@ -319,8 +401,15 @@ export function checkOrphans(options: OrphanCheckOptions): OrphanCheckResult {
   const detected: RecoveryDetection[] = [];
   let checked = 0;
 
-  // Check the active child (if any)
+  // Check for no-progress via heartbeat-delta (Foreman observability)
   if (state.active_child) {
+    checkNoProgress({
+      stateFile: options.stateFile,
+      repoRoot: options.repoRoot,
+    });
+
+    // Continue with orphan recovery checks
+
     checked++;
     const childMeta = state.open_children_meta?.[state.active_child];
     const dr = childMeta?.dispatch_record;

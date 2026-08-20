@@ -48,7 +48,9 @@ export type ForemanSymptomCode =
   /** Operator manually intervened in the run. */
   | "foreman-manual-intervention"
   /** Worker returned a result for a different child (wrong-run telemetry). */
-  | "foreman-wrong-run-telemetry";
+  | "foreman-wrong-run-telemetry"
+  /** Foreman detected a child making no progress via heartbeat-delta stagnation. */
+  | "foreman-no-progress";
 
 // ── Policy ────────────────────────────────────────────────────────────────────
 
@@ -146,6 +148,7 @@ function foremanCodeSeverity(code: ForemanSymptomCode): RunHealthSymptom["severi
     case "foreman-medic-runtime-failure":
     case "foreman-binary-mismatch":
     case "foreman-wrong-run-telemetry":
+    case "foreman-no-progress":
       return "high";
     case "foreman-finalize-recovery":
       return "medium";

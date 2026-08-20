@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LoopState } from "../../loop/checkpoint.js";
+import { compactTelemetryFile } from "../../loop/telemetry-compaction.js";
 
 export function stepAppendJsonl(telemetryFile: string, state: LoopState, prUrl: string): void {
   mkdirSync(dirname(telemetryFile), { recursive: true });
@@ -21,4 +22,8 @@ export function stepAppendJsonl(telemetryFile: string, state: LoopState, prUrl: 
 
   appendFileSync(telemetryFile, JSON.stringify(prOpened) + "\n", "utf-8");
   appendFileSync(telemetryFile, JSON.stringify(runComplete) + "\n", "utf-8");
+
+  // Telemetry compaction: reduce older entries if token threshold exceeded.
+  // Deterministic; no model calls. See telemetry-compaction.ts for algorithm.
+  compactTelemetryFile(telemetryFile);
 }

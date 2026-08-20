@@ -213,6 +213,7 @@ describe("appendForemanSymptom — severity mapping", () => {
     ["foreman-qc-runtime-failure", "high"],
     ["foreman-binary-mismatch", "high"],
     ["foreman-wrong-run-telemetry", "high"],
+    ["foreman-no-progress", "high"],
     ["foreman-finalize-recovery", "medium"],
     ["foreman-manual-intervention", "low"],
   ];
