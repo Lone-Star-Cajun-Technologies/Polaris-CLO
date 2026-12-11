@@ -84,4 +84,4 @@ export JIRA_API_TOKEN=your_token
 
 ## License
 
-MIT — © LSC Technologies
+Polaris-owned material is licensed under the [MIT License](LICENSE). Included Caveman material retains its upstream MIT license; see [Third-party notices](THIRD-PARTY-NOTICES.md).
